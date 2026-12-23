@@ -1,0 +1,12 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.scviewer.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.scviewer.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+}
