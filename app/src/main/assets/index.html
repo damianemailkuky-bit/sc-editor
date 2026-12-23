@@ -373,7 +373,7 @@ function pixels(i){
 }
 
 
-// ---------- 3D models (static pose) ----------
+// ---------- 3D models ----------
 let model=null, orbit=null, prog3=null, loc3={};
 const m4=()=>[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 const m4mul=(a,b)=>{const o=Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;};
@@ -440,9 +440,13 @@ function fla2(u){
       pbr={baseColorFactor:floats(q,0),baseColorTexture:tx?{index:num(to(tx),0,-1)}:undefined};}
       return {pbrMetallicRoughness:pbr,extensions:fx(t,5)};}),
     meshes:tables(r,12,t=>({primitives:tables(t,3,q=>({attributes:fx(q,0),extensions:fx(q,1),indices:num(q,3,-1),material:num(q,4,-1),mode:num(q,5,4)}))})),
-    nodes:tables(r,13,t=>({children:vec(t,1,4,p=>v.getInt32(p,true)),extensions:fx(t,2),mesh:num(t,5,-1),rotation:floats(t,7),
+    nodes:tables(r,13,t=>({name:str(t,6),children:vec(t,1,4,p=>v.getInt32(p,true)),extensions:fx(t,2),mesh:num(t,5,-1),rotation:floats(t,7),
       scale:floats(t,8),skin:num(t,9,-1),translation:floats(t,10),matrix:floats(t,11)})),
-    textures:tables(r,18,t=>({extensions:fx(t,1),source:num(t,4,-1)}))
+    textures:tables(r,18,t=>({extensions:fx(t,1),source:num(t,4,-1)})),
+    skins:tables(r,17,t=>({inverseBindMatrices:num(t,2,-1),joints:vec(t,3,4,p=>v.getInt32(p,true))||[]})),
+    animations:tables(r,1,t=>({name:str(t,3),
+      channels:tables(t,0,c=>{const p=at(c,3),q=p&&to(p);return {sampler:num(c,2,0),target:q?{node:num(q,2,-1),path:["translation","rotation","scale","weights"][num(q,3,0,"getUint8")]}:{}};}),
+      samplers:tables(t,4,x=>({input:num(x,2,0),output:num(x,4,0),interpolation:["LINEAR","STEP","CUBICSPLINE"][num(x,3,0,"getUint8")]}))}))
   };
 }
 
@@ -462,59 +466,198 @@ function parseGLB(u){
   if(!json)throw Error("This .glb has no readable scene data.");
   return {json,bin};
 }
-function accessor({json,bin},i){
+function accessor({json,bin},i,raw){
   const a=json.accessors[i], bv=json.bufferViews?.[a.bufferView];
   if(!bv)throw Error("This model uses compressed or sparse data, which isn't supported.");
   const [size,get,max]=COMP[a.componentType&65535], w=WIDTH[a.type], stride=bv.byteStride||size*w;
   const v=new DataView(bin.buffer,bin.byteOffset+(bv.byteOffset||0)+(a.byteOffset||0));
-  return Array.from({length:a.count},(_,k)=>Array.from({length:w},(_,c)=>{const x=v[get](k*stride+c*size,true);return a.normalized?x/max:x;}));
+  return Array.from({length:a.count},(_,k)=>Array.from({length:w},(_,c)=>{const x=v[get](k*stride+c*size,true);return a.normalized&&!raw?x/max:x;}));
 }
-// Supercell "odin" vertex layout: interleaved float positions and UVs
+// Supercell "odin" vertex layout: interleaved positions, UVs, bone indices and weights
 function odinVertices(g,prim,count){
   const root=g.json.extensions?.SC_odin_format, ext=prim.extensions.SC_odin_format;
   const info=ext.vertexDescriptors?ext:root.meshDataInfos[ext.meshDataInfoIndex];
   const bv=g.json.bufferViews[root.bufferView];
   const v=new DataView(g.bin.buffer,g.bin.byteOffset+(bv.byteOffset||0),bv.byteLength), out={};
+  const floats=n=>p=>Array.from({length:n},(_,c)=>v.getFloat32(p+c*4,true));
+  const bytes=p=>[0,1,2,3].map(c=>v.getUint8(p+c));
   for(const d of info.vertexDescriptors)for(const a of d.attributes){
-    const want=a.index===0&&a.format===30?["pos",3]:a.index===2&&a.format===29?["uv",2]:null;
-    if(!want)continue;
-    out[want[0]]=Array.from({length:count},(_,k)=>Array.from({length:want[1]},(_,c)=>v.getFloat32(d.offset+d.stride*k+a.offset+c*4,true)));
+    let name,read;
+    if(a.index===0&&a.format===30){name="pos";read=floats(3);}
+    else if(a.index===2&&a.format===29){name="uv";read=floats(2);}
+    else if(a.index===5&&a.format===3){name="joints";read=bytes;}
+    else if(a.index===6&&a.format===9){name="weights";read=p=>bytes(p).map(x=>x/255);}
+    else if(a.index===6&&a.format===36){name="weights";read=p=>{const n=v.getUint32(p,true),x=(n>>>21)*.0002442,y=(n>>>10&0x7FF)*.0002442,z=(n&0x3FF)*.0002442;return [1-x-y-z,x,y,z];};}
+    else continue;
+    out[name]=Array.from({length:count},(_,k)=>read(d.offset+d.stride*k+a.offset));
   }
   return out;
 }
+// column-major matrix to translation, rotation, scale
+function decompose(m){
+  const s=[0,4,8].map(i=>Math.hypot(m[i],m[i+1],m[i+2]));
+  const r=(row,col)=>m[col*4+row]/(s[col]||1), tr=r(0,0)+r(1,1)+r(2,2);
+  let q;
+  if(tr>0){const k=Math.sqrt(tr+1)*2;q=[(r(2,1)-r(1,2))/k,(r(0,2)-r(2,0))/k,(r(1,0)-r(0,1))/k,k/4];}
+  else if(r(0,0)>r(1,1)&&r(0,0)>r(2,2)){const k=Math.sqrt(1+r(0,0)-r(1,1)-r(2,2))*2;q=[k/4,(r(0,1)+r(1,0))/k,(r(0,2)+r(2,0))/k,(r(2,1)-r(1,2))/k];}
+  else if(r(1,1)>r(2,2)){const k=Math.sqrt(1+r(1,1)-r(0,0)-r(2,2))*2;q=[(r(0,1)+r(1,0))/k,k/4,(r(1,2)+r(2,1))/k,(r(0,2)-r(2,0))/k];}
+  else{const k=Math.sqrt(1+r(2,2)-r(0,0)-r(1,1))*2;q=[(r(0,2)+r(2,0))/k,(r(1,2)+r(2,1))/k,k/4,(r(1,0)-r(0,1))/k];}
+  return {t:[m[12],m[13],m[14]],q,s};
+}
+const node=(name,parent,local,t,q,s)=>({name,parent,local,...(t?{t,q,s}:decompose(local))});
+function worlds(nodes,locals){
+  const done=Array(nodes.length);
+  const get=(i,d)=>done[i]||(done[i]=nodes[i].parent>=0&&d<128?m4mul(get(nodes[i].parent,d+1),locals?locals[i]:nodes[i].local):locals?locals[i]:nodes[i].local);
+  return nodes.map((_,i)=>get(i,0));
+}
+function glbNodes(j){
+  const nodes=(j.nodes||[]).map((n,i)=>n.matrix?.length===16?node(n.name||"#"+i,-1,n.matrix)
+    :node(n.name||"#"+i,-1,trs(n.translation,n.rotation,n.scale),n.translation||[0,0,0],n.rotation||[0,0,0,1],n.scale||[1,1,1]));
+  (j.nodes||[]).forEach((n,i)=>{
+    for(const c of n.children||[])if(nodes[c]&&c!==i)nodes[c].parent=i;
+    const p=n.extensions?.SC_odin_format?.parent;if(p>=0&&p!==i&&nodes[p])nodes[i].parent=p;
+  });
+  return nodes;
+}
 function glbModel(g){
-  const j=g.json, nodes=j.nodes||[], kids=nodes.map(n=>[...(n.children||[])]), child=new Set();
-  nodes.forEach((n,i)=>{const p=n.extensions?.SC_odin_format?.parent;if(p>=0&&p!==i&&nodes[p]&&!kids[p].includes(i))kids[p].push(i);});
-  kids.forEach(k=>k.forEach(c=>child.add(c)));
-  const prims=[], seen=new Set();
-  const add=(mesh,world)=>{
+  const j=g.json, nodes=glbNodes(j), prims=[], used=new Set();
+  const add=(mesh,at,skinIndex)=>{
     for(const p of j.meshes?.[mesh]?.primitives||[]){
       if((p.mode??4)!==4)continue;
-      let index=p.indices>=0&&p.indices!=null?accessor(g,p.indices).map(x=>x[0]):null, pos,uv;
+      let index=p.indices>=0&&p.indices!=null?accessor(g,p.indices).map(x=>x[0]):null, pos,uv,joints,weights;
       if(p.extensions?.SC_odin_format){
         if(!index)continue;
-        const o=odinVertices(g,p,index.reduce((a,b)=>Math.max(a,b),0)+1);pos=o.pos;uv=o.uv;
+        ({pos,uv,joints,weights}=odinVertices(g,p,index.reduce((a,b)=>Math.max(a,b),0)+1));
       }else{
-        if(p.attributes?.POSITION==null)continue;
-        pos=accessor(g,p.attributes.POSITION);
-        if(p.attributes.TEXCOORD_0!=null)uv=accessor(g,p.attributes.TEXCOORD_0);
+        const a=p.attributes||{};
+        if(a.POSITION==null)continue;
+        pos=accessor(g,a.POSITION);
+        if(a.TEXCOORD_0!=null)uv=accessor(g,a.TEXCOORD_0);
+        if(a.JOINTS_0!=null)joints=accessor(g,a.JOINTS_0,true);
+        if(a.WEIGHTS_0!=null)weights=accessor(g,a.WEIGHTS_0);
       }
       if(!pos)continue;
       index=index||pos.map((_,i)=>i);
-      const material=j.materials?.[p.material];
-      prims.push({pos:index.map(i=>apply(world,pos[i])),uv:uv&&index.map(i=>uv[i]),material,
+      const material=j.materials?.[p.material], s=j.skins?.[skinIndex];
+      let skin=null;
+      if(s&&joints&&weights){
+        const ibm=s.inverseBindMatrices>=0?accessor(g,s.inverseBindMatrices):[];
+        skin={joints:s.joints,ibm:s.joints.map((_,k)=>ibm[k]||m4()),j:index.map(i=>joints[i]),w:index.map(i=>weights[i])};
+      }
+      prims.push({pos:index.map(i=>pos[i]),uv:uv&&index.map(i=>uv[i]),node:skin?-1:at,skin,material,
         color:material?.pbrMetallicRoughness?.baseColorFactor||[.75,.75,.78,1]});
     }
   };
-  const visit=(i,parent)=>{
-    if(seen.has(i)||!nodes[i])return;seen.add(i);
-    const n=nodes[i], world=m4mul(parent,n.matrix?.length===16?n.matrix:trs(n.translation,n.rotation,n.scale));
-    if(n.mesh>=0&&n.mesh!=null)add(n.mesh,n.skin>=0&&n.skin!=null?m4():world);
-    kids[i].forEach(c=>visit(c,world));
-  };
-  nodes.forEach((_,i)=>{if(!child.has(i))visit(i,m4());});
-  if(!prims.length)(j.meshes||[]).forEach((_,i)=>add(i,m4()));
-  return prims;
+  (j.nodes||[]).forEach((n,i)=>{if(n.mesh>=0&&n.mesh!=null){used.add(n.mesh);add(n.mesh,i,n.skin);}});
+  if(!prims.length)(j.meshes||[]).forEach((_,i)=>add(i,-1));
+  return {prims,nodes};
+}
+// ---------- animation clips: tracks are matched to the model's nodes by name ----------
+function makeClip(name,fps,tracks){
+  let duration=0;
+  for(const t of tracks.values())for(const k of ["t","q","s"])if(t[k])duration=Math.max(duration,t[k].times[t[k].times.length-1]||0);
+  return {name,fps,duration,tracks,frames:Math.max(1,Math.round(duration*fps)+1)};
+}
+function glbClips(g,file){
+  const j=g.json, nodes=glbNodes(j), clips=[];
+  const track=(tracks,i)=>{const name=nodes[i]?.name||"#"+i;if(!tracks.has(name))tracks.set(name,{});return tracks.get(name);};
+  (j.animations||[]).forEach((a,n)=>{
+    const tracks=new Map();
+    for(const c of a.channels||[]){
+      const s=a.samplers[c.sampler], key={translation:"t",rotation:"q",scale:"s"}[c.target?.path];
+      if(!s||!key||!(c.target.node>=0))continue;
+      const times=accessor(g,s.input).map(x=>x[0]);let values=accessor(g,s.output);
+      if(s.interpolation==="CUBICSPLINE")values=values.filter((_,i)=>i%3===1);
+      track(tracks,c.target.node)[key]={times,values,step:s.interpolation==="STEP"};
+    }
+    if(tracks.size)clips.push(makeClip(a.name&&a.name!=="clip"?a.name:file+(n?" "+(n+1):""),30,tracks));
+  });
+  const d=j.extensions?.SC_odin_format?.animation;
+  if(d){
+    const fps=d.frameRate||30, frames=odinFrames(g,d);
+    const tracks=new Map();
+    for(const [i,list] of frames){
+      const times=list.map((_,f)=>f/fps), t=track(tracks,i);
+      t.t={times,values:list.map(x=>x.slice(0,3))};t.q={times,values:list.map(x=>x.slice(3,7))};t.s={times,values:list.map(x=>x.slice(7,10))};
+    }
+    if(tracks.size)clips.push(makeClip(file,fps,tracks));
+  }
+  return clips;
+}
+// Supercell's own keyframe encodings -> [node index, [translation, rotation, scale] per frame]
+function odinFrames(g,d){
+  const values=i=>accessor(g,i,true).flat(), out=[];
+  if(d.nodes&&d.accessor!=null){
+    const data=accessor(g,d.accessor).flat(), all=d.keyframesCount||d.keyframeCount||1;
+    const counts=d.keyframeCounts?.flatMap((c,i)=>Array(d.nodesNumberPerKeyframe[i]).fill(c));
+    let at=0;
+    d.nodes.forEach((n,i)=>{const count=counts?counts[i]:all;
+      out.push([n,Array.from({length:count},()=>{const x=data.slice(at,at+10);at+=10;return x;})]);});
+    return out;
+  }
+  const packed=d.packed;
+  if(!packed)throw Error("This animation uses an encoding that isn't supported.");
+  const data=values(packed.dataAccessor), base=accessor(g,packed.nodeAccessor).flat();
+  const spins=packed.uintAccessor!=null?values(packed.uintAccessor):null, stride=spins?8:12;
+  const size=f=>(f&1?1:0)+(f&2?4:0)+(f&4?3:0)+(f&8?(f&16?3:1):0);
+  const frameStride=packed.nodes.reduce((a,n)=>a+size(n.flags||0),0);
+  let at=0, column=0;
+  const next=()=>{if(at>=data.length)throw Error("The animation data is incomplete.");return data[at++];};
+  packed.nodes.forEach((n,k)=>{
+    const flags=n.flags||0, count=n.frameCount||1;
+    let b=k*stride;const take=c=>base.slice(b,b+=c);
+    const t=take(3), q=spins?spins.slice(k*4,k*4+4):take(4), s=take(3), [tm,sm]=take(2);
+    const key=()=>{
+      if(flags&1)next();
+      const x=[...t,...q,...s];
+      if(flags&2)for(let i=0;i<4;i++)x[3+i]=next()/32767;
+      if(flags&4)for(let i=0;i<3;i++)x[i]=t[i]+next()*tm;
+      if(flags&8){if(flags&16)for(let i=0;i<3;i++)x[7+i]=s[i]+next()*sm;else{const u=next();for(let i=0;i<3;i++)x[7+i]=s[i]+u*sm;}}
+      return x;
+    };
+    const list=[];
+    if(!flags)while(list.length<count)list.push([...t,...q,...s]);
+    else if(spins){ // run-length encoded: keys, then repeats of the last key
+      while(list.length<count){
+        if(list.length){for(let r=Math.abs(next());r>0&&list.length<count;r--)list.push(list[list.length-1]);if(list.length>=count)break;}
+        for(let r=next();r>0&&list.length<count;r--)list.push(key());
+      }
+    }else for(let f=0;f<count;f++){if(!(flags&1))at=frameStride*f+column;list.push(key());}
+    column+=size(flags);
+    out.push([n.nodeIndex||0,list]);
+  });
+  return out;
+}
+function sample(track,time){
+  const {times,values,step}=track;
+  let lo=0,hi=times.length-1;
+  if(time<=times[0])return values[0];
+  if(time>=times[hi])return values[hi];
+  while(hi-lo>1){const mid=lo+hi>>1;if(times[mid]<=time)lo=mid;else hi=mid;}
+  const a=values[lo], b=values[hi], k=step?0:(time-times[lo])/(times[hi]-times[lo]||1);
+  const sign=a.length===4&&a.reduce((n,x,i)=>n+x*b[i],0)<0?-1:1;
+  return a.map((x,i)=>x+(b[i]*sign-x)*k);
+}
+const matching=(nodes,clip)=>nodes.filter(n=>clip.tracks.has(n.name)).length;
+// vertex positions for every primitive; clip null = the bind pose
+function posed(rig,clip,time){
+  const world=worlds(rig.nodes,clip&&rig.nodes.map(n=>{
+    const t=clip.tracks.get(n.name);
+    if(!t)return n.local;
+    let q=t.q?sample(t.q,time):n.q;const l=Math.hypot(...q)||1;q=q.map(x=>x/l);
+    return trs(t.t?sample(t.t,time):n.t,q,t.s?sample(t.s,time):n.s);
+  }));
+  return rig.prims.map(p=>{
+    if(!p.skin){const m=p.node>=0?world[p.node]:m4();return p.pos.map(v=>apply(m,v));}
+    if(!clip)return p.pos;
+    const bones=p.skin.joints.map((n,k)=>world[n]?m4mul(world[n],p.skin.ibm[k]):m4());
+    return p.pos.map((v,i)=>{
+      const out=[0,0,0], j=p.skin.j[i], w=p.skin.w[i];let total=0;
+      for(let k=0;k<4;k++){const m=bones[j[k]];if(!w[k]||!m)continue;total+=w[k];
+        for(let r=0;r<3;r++)out[r]+=w[k]*(m[r]*v[0]+m[4+r]*v[1]+m[8+r]*v[2]+m[12+r]);}
+      return total?out.map(x=>x/total):v;
+    });
+  });
 }
 // image index of a material's colour texture, including Supercell shader variables
 function colorImage(g,material){
@@ -539,7 +682,7 @@ function parseSCW(u,out){
   while(p+8<=u.length){
     const size=u32(), tag=raw(4), end=p+size;
     if(end>u.length)throw Error("The .scw file is truncated.");
-    if(tag==="HEAD"){version=u16();}
+    if(tag==="HEAD"){version=u16();out.fps=u16()||30;}
     else if(tag==="MATE"){
       const id=str();str();p+=6;
       const m={tex:null,color:[.75,.75,.78,1]};
@@ -553,8 +696,11 @@ function parseSCW(u,out){
         src[semantic]??={offset,data:Array.from({length:count},()=>Array.from({length:stride},()=>i16()*scale))};
       }
       const bind=u8()===1?mat():m4();
-      for(let i=u8();i>0;i--){str();p+=64;}
-      const weights=u32();p+=weights*12;
+      const joints=[];
+      for(let i=u8();i>0;i--)joints.push({name:str(),ibm:mat()});
+      const count=u32();
+      if(count*12>end-p)throw Error("The .scw file is truncated.");
+      const weights=Array.from({length:count},()=>({j:[u8(),u8(),u8(),u8()],w:[u16()/65535,u16()/65535,u16()/65535,u16()/65535]}));
       const groups=[];
       for(let i=u8();i>0;i--){
         const material=str(), tris=u32(), inputs=u8(), bytes=u8();
@@ -563,7 +709,7 @@ function parseSCW(u,out){
         if(n*bytes>end-p)throw Error("The .scw file is truncated.");
         groups.push({material,inputs,index:Array.from({length:n},read)});
       }
-      out.geometry.set(id,{src,bind,groups});
+      out.geometry.set(id,{src,bind,groups,joints,weights});
     }else if(tag==="NODE"){
       for(let i=u16();i>0;i--){
         const node={id:str(),parent:str(),meshes:[],local:m4()};
@@ -576,14 +722,17 @@ function parseSCW(u,out){
         }
         const frames=u16();
         if(frames){
-          const mask=u8();
+          const mask=u8(), keys={ids:[],t:[],q:[],s:[]};
+          let first;
           for(let f=0;f<frames;f++){
-            u16();let q=[0,0,0,1],t=[0,0,0],s=[1,1,1];
+            const id=u16();let q=first?[...first.q]:[0,0,0,1],t=first?[...first.t]:[0,0,0],s=first?[...first.s]:[1,1,1];
             if(!f||mask&1)q=[0,0,0,0].map(()=>i16()/32512);
             for(let a=0;a<3;a++)if(!f||mask&(2<<a))t[a]=f32();
             for(let a=0;a<3;a++)if(!f||mask&(16<<a))s[a]=f32();
-            if(!f)node.local=trs(t,q,s);
+            if(!f){first={q,t,s};node.local=trs(t,q,s);node.rest=first;}
+            keys.ids.push(id);keys.t.push(t);keys.q.push(q);keys.s.push(s);
           }
+          node.keys=keys;
         }
         out.nodes.set(node.id,node);
       }
@@ -592,24 +741,38 @@ function parseSCW(u,out){
   }
 }
 function scwModel(s){
-  const prims=[];
-  const world=(n,d=0)=>{const parent=s.nodes.get(n.parent);return parent&&d<64?m4mul(world(parent,d+1),n.local):n.local;};
-  const add=(geo,m,materials)=>{
+  const prims=[], list=[...s.nodes.values()], index=new Map(list.map((n,i)=>[n.id,i]));
+  const nodes=list.map(n=>node(n.id,index.get(n.parent)??-1,n.local,n.rest?.t,n.rest?.q,n.rest?.s));
+  const add=(geo,at,materials,skinned)=>{
     const pos=geo.src.POSITION||geo.src.VERTEX, uv=geo.src.TEXCOORD;
     if(!pos)return;
+    const bound=skinned?pos.data.map(v=>apply(geo.bind,v)):pos.data;
     for(const g of geo.groups){
       const corners=[...Array(g.index.length/g.inputs|0).keys()];
       const material=s.materials.get(materials?.get(g.material)??g.material);
-      prims.push({pos:corners.map(c=>apply(m,pos.data[g.index[c*g.inputs+pos.offset]])),
+      const vertex=corners.map(c=>g.index[c*g.inputs+pos.offset]);
+      const skin=skinned&&geo.joints.length&&geo.weights.length?{
+        joints:geo.joints.map(j=>index.get(j.name)??-1),ibm:geo.joints.map(j=>j.ibm),
+        j:vertex.map(i=>geo.weights[i]?.j||[0,0,0,0]),w:vertex.map(i=>geo.weights[i]?.w||[0,0,0,0])}:null;
+      prims.push({pos:vertex.map(i=>bound[i]),node:skinned?-1:at,skin,
         uv:uv&&corners.map(c=>{const t=uv.data[g.index[c*g.inputs+uv.offset]];return [t[0],1-t[1]];}),
         texName:material?.tex, color:material?.color||[.75,.75,.78,1]});
     }
   };
-  for(const n of s.nodes.values())for(const i of n.meshes){
-    const geo=s.geometry.get(i.url); if(geo)add(geo,i.skin?geo.bind:world(n),i.materials);
+  list.forEach((n,k)=>{for(const i of n.meshes){const geo=s.geometry.get(i.url); if(geo)add(geo,k,i.materials,i.skin);}});
+  if(!prims.length)for(const geo of s.geometry.values())add(geo,-1);
+  return {prims,nodes};
+}
+function scwClip(s,name){
+  const tracks=new Map();
+  for(const n of s.nodes.values()){
+    const k=n.keys;
+    if(!k||k.ids.length<2)continue;
+    const ordered=k.ids.every((x,i)=>!i||x>k.ids[i-1]);
+    const times=k.ids.map((x,i)=>(ordered?x-k.ids[0]:i)/s.fps);
+    tracks.set(n.id,{t:{times,values:k.t},q:{times,values:k.q},s:{times,values:k.s}});
   }
-  if(!prims.length)for(const geo of s.geometry.values())add(geo,m4());
-  return prims;
+  return tracks.size?makeClip(name,s.fps,tracks):null;
 }
 
 async function imageTexture(data,name){
@@ -623,19 +786,34 @@ async function imageTexture(data,name){
   const g=newTex();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bmp);
   return g;
 }
+// Returns a new model, or {clips} when the files only hold animations.
 async function loadModel(all){
   const bytes=async f=>new Uint8Array(await f.arrayBuffer());
   const find=path=>{const n=(path||"").split("/").pop().toLowerCase().replace(/\.[^.]+$/,"");
     return n&&all.find(f=>/\.(png|jpe?g|webp|z?ktx)$/i.test(f.name)&&f.name.toLowerCase().replace(/\.[^.]+$/,"")===n);};
-  const glb=all.find(f=>/\.glb$/i.test(f.name)), notes=new Set();
-  let prims,g;
-  if(glb){g=parseGLB(await bytes(glb));prims=glbModel(g);}
-  else{
-    const s={materials:new Map(),geometry:new Map(),nodes:new Map()};
-    for(const f of all.filter(f=>/\.scw$/i.test(f.name)))parseSCW(await bytes(f),s);
-    prims=scwModel(s);
+  const notes=new Set(), clips=[], stem=f=>f.name.replace(/\.[^.]+$/,"");
+  let rig,g,main;
+  for(const f of all.filter(f=>/\.glb$/i.test(f.name))){
+    const file=parseGLB(await bytes(f)), found=glbModel(file);
+    try{clips.push(...glbClips(file,stem(f)));}catch(e){notes.add(f.name+": "+e.message);}
+    if(!rig&&found.prims.length){rig=found;g=file;main=f;}
   }
-  if(!prims.length)throw Error("No mesh found. This may be an animation or material file; add the model file too.");
+  const merged={materials:new Map(),geometry:new Map(),nodes:new Map(),fps:30}, extra=[];
+  for(const f of all.filter(f=>/\.scw$/i.test(f.name))){
+    const s={materials:new Map(),geometry:new Map(),nodes:new Map(),fps:30};
+    parseSCW(await bytes(f),s);
+    const clip=scwClip(s,stem(f));if(clip)clips.push(clip);
+    if(s.geometry.size){main??=f;merged.fps=s.fps;}
+    for(const [k,v] of s.materials)merged.materials.set(k,v);
+    for(const [k,v] of s.geometry)merged.geometry.set(k,v);
+    if(s.geometry.size)for(const [k,v] of s.nodes)merged.nodes.set(k,v);else extra.push(s);
+  }
+  if(!rig&&merged.geometry.size)rig=scwModel(merged);
+  if(!rig?.prims.length){
+    if(clips.length)return {clips,notes:[...notes]};
+    throw Error([...notes][0]||"No mesh or animation found in these files.");
+  }
+  const prims=rig.prims;
   const cache=new Map(), loose=all.filter(f=>/\.(png|jpe?g|webp|z?ktx)$/i.test(f.name));
   const textureFor=(key,get)=>{if(!cache.has(key))cache.set(key,get().then(async d=>d&&imageTexture(d.data,d.name)).catch(e=>{notes.add(e.message);return null;}));return cache.get(key);};
   const fromFile=async f=>f&&{data:await f.arrayBuffer(),name:f.name};
@@ -651,27 +829,66 @@ async function loadModel(all){
     if(!p.tex&&loose.length===1)p.tex=await textureFor(loose[0].name,()=>fromFile(loose[0]));
     if(!p.tex&&(img||p.texName&&p.texName!=="."))notes.add("Texture not loaded: add it with the model, or use Apply texture.");
   }
-  // flat normals, GPU buffers and bounds
-  const lo=[1e30,1e30,1e30], hi=[-1e30,-1e30,-1e30];
+  // GPU buffers; the positions are filled in by applyPose
   const out=prims.map(p=>{
     const n=p.pos.length, data=new Float32Array(n*8);
-    for(let t=0;t+2<n;t+=3){
-      const [a,b,c]=[p.pos[t],p.pos[t+1],p.pos[t+2]], e=[0,1,2].map(i=>b[i]-a[i]), f=[0,1,2].map(i=>c[i]-a[i]);
-      const x=[e[1]*f[2]-e[2]*f[1],e[2]*f[0]-e[0]*f[2],e[0]*f[1]-e[1]*f[0]], l=Math.hypot(...x)||1;
-      for(let k=t;k<t+3;k++){
-        data.set([...p.pos[k],x[0]/l,x[1]/l,x[2]/l,...(p.uv?p.uv[k]:[0,0])],k*8);
-        p.pos[k].forEach((q,i)=>{lo[i]=Math.min(lo[i],q);hi[i]=Math.max(hi[i],q);});
-      }
-    }
-    const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-    return {vb,n:n-n%3,tex:p.tex||null,color:p.color,hasUV:!!p.uv};
+    if(p.uv)p.uv.forEach((t,k)=>data.set(t,k*8+6));
+    const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+    return {vb,data,n:n-n%3,tex:p.tex||null,color:p.color,hasUV:!!p.uv};
   });
-  return {prims:out,center:lo.map((v,i)=>(v+hi[i])/2),radius:Math.hypot(...hi.map((v,i)=>v-lo[i]))/2||1,
-    name:(glb||all.find(f=>/\.scw$/i.test(f.name))).name,notes:[...notes],tris:out.reduce((a,p)=>a+p.n/3,0)};
+  const next={rig,prims:out,clips:[],clip:-1,shown:null,name:main.name,notes:[...notes],tris:out.reduce((a,p)=>a+p.n/3,0)};
+  addClips(next,clips);
+  setClip(next,next.clip);
+  return next;
 }
+// add animations to a model; selects the first one that fits it
+function addClips(m,clips){
+  let fit=0;
+  for(const c of clips){
+    const n=matching(m.rig.nodes,c);
+    if(!n)continue;
+    const at=m.clips.findIndex(x=>x.name===c.name);
+    if(at>=0)m.clips[at]=c;else m.clips.push(c);
+    if(!fit++)m.clip=at>=0?at:m.clips.length-1;
+  }
+  return fit;
+}
+function applyPose(m,time){
+  const all=posed(m.rig,m.clips[m.clip]||null,time);
+  m.prims.forEach((p,i)=>{
+    const pos=all[i], data=p.data;
+    for(let t=0;t+2<pos.length;t+=3){
+      const a=pos[t],b=pos[t+1],c=pos[t+2];
+      const ex=b[0]-a[0],ey=b[1]-a[1],ez=b[2]-a[2],fx=c[0]-a[0],fy=c[1]-a[1],fz=c[2]-a[2];
+      const x=ey*fz-ez*fy,y=ez*fx-ex*fz,z=ex*fy-ey*fx,l=Math.hypot(x,y,z)||1;
+      for(let k=t;k<t+3;k++){const v=pos[k],o=k*8;data[o]=v[0];data[o+1]=v[1];data[o+2]=v[2];data[o+3]=x/l;data[o+4]=y/l;data[o+5]=z/l;}
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,p.vb);gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+  });
+}
+// switch animation (-1 = static) and frame the camera on its first frame
+function setClip(m,i){
+  m.clip=i;m.shown=0;applyPose(m,0);
+  const lo=[1e30,1e30,1e30], hi=[-1e30,-1e30,-1e30];
+  for(const p of m.prims)for(let o=0;o<p.data.length;o+=8)for(let k=0;k<3;k++){const q=p.data[o+k];if(q<lo[k])lo[k]=q;if(q>hi[k])hi[k]=q;}
+  m.center=lo.map((v,k)=>(v+hi[k])/2);m.radius=Math.hypot(...hi.map((v,k)=>v-lo[k]))/2||1;
+  time=0;playing=true;$("play").textContent="Pause";
+}
+function showClips(){
+  const sel=$("tex");sel.length=1;sel.options[0].textContent="Static pose";
+  model.clips.forEach((c,i)=>sel.add(new Option("Animation: "+c.name,i)));
+  sel.value=model.clip<0?"":model.clip;
+}
+const timeline=()=>{
+  if(model){const c=model.clips[model.clip];return c?{n:c.frames,fps:c.fps}:null;}
+  const o=sc&&rootClip();return o&&o.frames?{n:o.frames.length,fps:o.fps,frames:o.frames}:null;
+};
+const frameAt=t=>t?.n?Math.floor(time*t.fps+1e-6)%t.n:0;
 function freeModel(m){m?.prims.forEach(p=>{gl.deleteBuffer(p.vb);if(p.tex)gl.deleteTexture(p.tex);});}
 const resetOrbit=()=>orbit={yaw:.5,pitch:.25,zoom:1,x:0,y:0};
 function draw3d(){
+  const clip=model.clips[model.clip];
+  if(clip){const f=frameAt(timeline());if(f!==model.shown){model.shown=f;applyPose(model,f/clip.fps);}}
   if(!prog3){
     prog3=gl.createProgram();
     for(const [type,src] of [[gl.VERTEX_SHADER,"attribute vec3 p,n;attribute vec2 t;uniform mat4 m;uniform mat4 r;varying vec2 v;varying float l;void main(){v=t;l=.55+.45*abs(normalize((r*vec4(n,0.)).xyz).z);gl_Position=m*vec4(p,1);}"],
@@ -701,7 +918,8 @@ function draw3d(){
 
 // ---------- animated GIF ----------
 function animation(){
-  if(!sc||model||current==null||texView!=null)return null;
+  if(model){const t=timeline();return t&&t.n>1?{frames:t.n,fps:t.fps}:null;}
+  if(!sc||current==null||texView!=null)return null;
   const root=rootClip();
   if(root?.frames?.length>1)return {frames:root.frames.length,fps:root.fps};
   let best=null;const seen=new Set();
@@ -757,11 +975,16 @@ function palette(hist){
 function makeGif(anim){
   const step=Math.max(1,Math.ceil(anim.fps/30)), total=Math.ceil(anim.frames/step), count=Math.min(total,300);
   const list=Array.from({length:count},(_,i)=>i*step), keep=time;
-  const root=rootClip().frames.length>1;
-  const box=bounds(root?list:[0]);
-  if(!box)throw Error("This animation is empty.");
-  const [a,b,c,d]=box, k=Math.min(2,512/Math.max(c-a,d-b,1));
-  const w=Math.max(1,Math.ceil((c-a)*k)), h=Math.max(1,Math.ceil((d-b)*k)), view=[k,0,0,k,-a*k,-b*k];
+  let w,h,view=null;
+  if(model){ // same camera angle as on screen
+    const k=512/Math.max(canvas.clientWidth,canvas.clientHeight,1);
+    w=Math.max(1,Math.round(canvas.clientWidth*k));h=Math.max(1,Math.round(canvas.clientHeight*k));
+  }else{
+    const box=bounds(rootClip().frames.length>1?list:[0]);
+    if(!box)throw Error("This animation is empty.");
+    const [a,b,c,d]=box, k=Math.min(2,512/Math.max(c-a,d-b,1));
+    w=Math.max(1,Math.ceil((c-a)*k));h=Math.max(1,Math.ceil((d-b)*k));view=[k,0,0,k,-a*k,-b*k];
+  }
   const raw=new Uint8Array(w*h*4);
   const render=f=>{
     time=(f+.5)/anim.fps;draw({w,h,view});gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,raw);
@@ -842,11 +1065,11 @@ function draw(shot){
     }},rootClip()?.frames?Math.floor(time*rootClip().fps):undefined);
 }
 function tick(now){
-  const o=sc&&rootClip(), n=o&&o.frames?o.frames.length:0;
+  const t=timeline(), n=t?t.n:0;
   if(playing)time+=Math.min((now-last)/1000,.1); last=now;
-  const f=n?Math.floor(time*o.fps+1e-6)%n:0;
+  const f=frameAt(t);
   $("seek").max=Math.max(n-1,0);$("seek").value=f;
-  $("frame").textContent=n?(f+1)+" / "+n+(o.frames[f].label?" · "+o.frames[f].label:""):"0 / 0";
+  $("frame").textContent=n?(f+1)+" / "+n+(t.frames?.[f].label?" · "+t.frames[f].label:""):"0 / 0";
   if(gl)draw(); requestAnimationFrame(tick);
 }
 function select(id){current=id;texView=null;$("tex").value="";time=0;sync();renderList();fit();}
@@ -867,9 +1090,20 @@ async function load(files){
     try{
       log.textContent="Reading…";await new Promise(r=>setTimeout(r,30));
       const next=await loadModel([...files]);
-      freeModel(model);model=next;sc=null;docs=null;current=null;texView=null;resetOrbit();
-      $("tex").length=1;renderList();sync();
-      log.textContent=model.name+": "+model.tris+" triangles, static pose"+(model.notes.length?"\n"+model.notes.join("\n"):"");
+      let message;
+      if(next.clips&&!next.rig){ // animation files only: add them to the open model
+        if(!model)throw Error("These files only hold an animation. Open the model first, or select it together with them.");
+        if(!addClips(model,next.clips))throw Error("That animation doesn't match this model: none of its bone names are in it.");
+        setClip(model,model.clip);
+        const c=model.clips[model.clip];
+        message="Playing "+c.name+": "+matching(model.rig.nodes,c)+" of "+c.tracks.size+" animated bones found in "+model.name;
+      }else{
+        freeModel(model);model=next;sc=null;docs=null;current=null;texView=null;resetOrbit();renderList();
+        const c=model.clips[model.clip];
+        message=model.name+": "+model.tris+" triangles, "+(c?"playing "+c.name:"static pose. Open an animation file to animate it.");
+      }
+      showClips();sync();
+      log.textContent=message+(next.notes.length?"\n"+next.notes.join("\n"):"");
     }catch(e){log.textContent=e.message;}
     return;
   }
@@ -902,7 +1136,7 @@ async function load(files){
       title=file.name; nextDocs=[doc];
       next={exports:[],textures:[{w:ktx.w,h:ktx.h,data:null,ktx,doc,standalone:true}],objects:new Map(),banks:[],skipped:new Set()};
     }
-    upload(next);freeModel(model);model=null;sc=next;docs=nextDocs;current=null;texView=null;$("search").value="";
+    upload(next);freeModel(model);model=null;$("tex").options[0].textContent="Export preview";sc=next;docs=nextDocs;current=null;texView=null;$("search").value="";
     const sel=$("tex");sel.length=1;
     sc.textures.forEach((t,i)=>sel.add(new Option("Texture "+(i+1)+" ("+t.w+"×"+t.h+")",i)));
     if(sc.exports.length)select(sc.exports[0].id);else{renderList();if(sc.textures.length){sel.value=0;show(0);}}
@@ -923,10 +1157,13 @@ function sync(){
   $("replace").textContent=model?"Apply texture":"Replace image";
   if(model)$("savePng").disabled=false;
   $("saveGif").hidden=!animation();$("flip").hidden=!model;
-  $("play").disabled=$("seek").disabled=!!model;
+  $("play").disabled=$("seek").disabled=!!model&&model.clip<0;
   $("saveMod").disabled=!changed().length;
 }
-$("tex").onchange=e=>show(e.target.value===""?null:+e.target.value);
+$("tex").onchange=e=>{
+  const v=e.target.value;
+  if(model){setClip(model,v===""?-1:+v);sync();}else show(v===""?null:+v);
+};
 
 // ---------- saving ----------
 const capability=window.claude?.use?window.claude.use("downloads"):undefined;
@@ -955,7 +1192,7 @@ $("saveGif").onclick=async()=>{
   $("log").textContent="Making GIF…";await new Promise(r=>setTimeout(r,50));
   try{
     const {blob,cut}=makeGif(anim);
-    const name=(sc.exports.find(e=>e.id===current)?.name||"export").replace(/[^\p{L}\p{N} ._-]/gu,"_");
+    const name=((model?model.clips[model.clip].name:sc.exports.find(e=>e.id===current)?.name)||"export").replace(/[^\p{L}\p{N} ._-]/gu,"_");
     $("log").textContent="GIF ready"+(cut?" (cut to the first 300 frames)":"");
     await save(name+".gif",blob);
   }catch(e){$("log").textContent="Could not make the GIF: "+e.message;}
@@ -1053,7 +1290,7 @@ addEventListener("dragover",e=>e.preventDefault());
 addEventListener("drop",e=>{e.preventDefault();load([...e.dataTransfer.files]);});
 $("search").oninput=renderList;
 $("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"Pause":"Play";};
-$("seek").oninput=e=>{const o=rootClip();if(!o||!o.fps)return;playing=false;$("play").textContent="Play";time=e.target.value/o.fps;};
+$("seek").oninput=e=>{const o=timeline();if(!o||!o.fps)return;playing=false;$("play").textContent="Play";time=e.target.value/o.fps;};
 $("reset").onclick=()=>model?resetOrbit():fit();
 // pan, pinch and wheel zoom
 const pts=new Map();
