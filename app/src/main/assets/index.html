@@ -1,42 +1,62 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SC Viewer</title>
 <style>
-:root{--bg:#f4f5f7;--panel:#fff;--ink:#171a21;--mute:#667085;--line:#d9dde5;--acc:#0b7a75;--stage:#e6e9ee}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111318;--panel:#1a1d24;--ink:#e8eaf0;--mute:#98a0b0;--line:#2c313c;--acc:#4fd1c5;--stage:#0b0d11}}
-:root[data-theme="dark"]{--bg:#111318;--panel:#1a1d24;--ink:#e8eaf0;--mute:#98a0b0;--line:#2c313c;--acc:#4fd1c5;--stage:#0b0d11}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
-main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:12px;grid-template-columns:280px minmax(0,1fr)}
-header{grid-column:1/-1}h1{font-size:18px;margin:0}
-p{margin:4px 0;color:var(--mute)}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
-#drop{display:block;border:1.5px dashed var(--acc);border-radius:8px;padding:14px;text-align:center;cursor:pointer}
+:root{--bg:#e9e9e6;--panel:#f7f7f5;--ink:#1c1d1f;--mute:#64666b;--line:#c9c9c4;--btn:#fff;--stage:#dcdcd8;--check:#d2d2ce;--acc:#e08a1e;--bar:#1f2124;--barink:#f2f2ef}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141517;--panel:#1b1d20;--ink:#e6e6e3;--mute:#94969b;--line:#33363b;--btn:#25272b;--stage:#101113;--check:#18191c;--bar:#0c0d0e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141517;--panel:#1b1d20;--ink:#e6e6e3;--mute:#94969b;--line:#33363b;--btn:#25272b;--stage:#101113;--check:#18191c;--bar:#0c0d0e;color-scheme:dark}
+*{box-sizing:border-box;border-radius:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bar);color:var(--barink);padding:8px 16px;border-bottom:2px solid var(--acc);position:sticky;top:env(safe-area-inset-top,0px);z-index:2}
+h1{font-size:16px;font-weight:600;margin:0}
+#drop{background:var(--acc);color:#1c1204;font-weight:600;padding:8px 14px;cursor:pointer;white-space:nowrap}
 #drop input{display:none}
-input[type=search]{width:100%;margin:10px 0 6px;padding:8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
-#list{height:52vh;overflow:auto}
-#list button{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:6px;border-radius:5px;overflow-wrap:anywhere;cursor:pointer}
-#list button[aria-current=true]{background:var(--acc);color:var(--panel)}
-canvas{width:100%;height:62vh;background:var(--stage);border-radius:8px;touch-action:none;display:block}
-.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.bar input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
-.bar select,.bar button{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
-.bar button:disabled{opacity:.45;cursor:default}
-#log{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}#list{height:28vh}canvas{height:50vh}}
+main{max-width:1200px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-areas:"view side";gap:1px;background:var(--line);border:solid var(--line);border-width:0 1px 1px}
+.view{grid-area:view}.side{grid-area:side}
+section{background:var(--panel);min-width:0}
+.stage{position:relative;background:repeating-conic-gradient(var(--check) 0 25%,var(--stage) 0 50%) 0 0/24px 24px;border-bottom:1px solid var(--line)}
+canvas{width:100%;height:66vh;touch-action:none;display:block;position:relative}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--mute);pointer-events:none}
+.bar{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;padding:8px 16px 0}
+.bar button,.bar select{min-height:38px;background:var(--btn);color:var(--ink);border:1px solid var(--line);padding:6px 12px;font:inherit;cursor:pointer}
+.bar button:active:enabled{background:var(--acc);color:#1c1204}
+.bar button:disabled,.bar input:disabled{opacity:.4;cursor:default}
+.bar select{flex:1 1 100%;min-width:0}
+.actions button{flex:1 1 140px}
+#play{min-width:68px}
+#frame{align-self:center;min-width:56px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:100px;height:38px;margin:0;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:22px;margin-top:-9px;background:var(--acc);border:0}
+input[type=range]::-moz-range-track{height:4px;background:var(--line)}
+input[type=range]::-moz-range-thumb{width:10px;height:22px;background:var(--acc);border:0;border-radius:0}
+#log{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:8px 16px 10px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.side{display:flex;flex-direction:column}
+h2{font-size:13px;font-weight:600;margin:0;padding:10px 16px 8px}
+input[type=search]{margin:0 16px 8px;padding:8px 10px;font:inherit;background:var(--btn);color:var(--ink);border:1px solid var(--line);-webkit-appearance:none;appearance:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#list{height:58vh;overflow:auto;border-top:1px solid var(--line)}
+#list:empty::before{content:"Exports from a .sc file are listed here.";display:block;padding:10px 16px;color:var(--mute)}
+#list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-left:3px solid transparent;background:none;color:var(--ink);padding:9px 13px;font:inherit;overflow-wrap:anywhere;cursor:pointer}
+#list button[aria-current=true]{border-left-color:var(--acc);background:var(--btn);font-weight:600}
+footer{max-width:1200px;margin:auto;padding:10px 16px;color:var(--mute);font-size:12px}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"view" "side";border-width:0 0 1px}canvas{height:52vh}#list{height:auto;max-height:40vh}}
 </style>
+<header><h1>SC Viewer</h1><label id="drop" tabindex="0">Open files<input id="files" type="file" multiple></label></header>
 <main>
-<header><h1>SC Viewer</h1><p>Files stay in your browser. Classic .sc (SC1), KTX textures, and .glb or .scw models. SC2 is not supported.</p></header>
-<section class="box">
-<label id="drop" tabindex="0">Choose or drop .sc, .ktx, .glb or .scw<br><small>add the textures and extra files they use</small><input id="files" type="file" multiple></label>
-<input id="search" type="search" placeholder="Search exports" aria-label="Search exports">
-<div id="list"></div>
-</section>
-<section class="box">
-<canvas id="view"></canvas>
+<section class="view">
+<div class="stage"><canvas id="view"></canvas><div id="empty">Open a .sc, .ktx, .glb or .scw file.<br>Select its textures at the same time.</div></div>
 <div class="bar"><button id="play">Pause</button><input id="seek" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="frame">0 / 0</span><button id="reset">Fit</button></div>
-<div class="bar"><select id="tex" aria-label="View"><option value="">Export preview</option></select><button id="savePng">Save image</button><button id="saveGif" hidden>Save GIF</button><button id="replace">Replace image</button><button id="saveMod">Download modded</button><button id="flip" hidden>Flip texture</button><input id="img" type="file" accept="image/*,.ktx,.zktx" hidden></div>
+<div class="bar actions"><select id="tex" aria-label="View"><option value="">Export preview</option></select><button id="savePng">Save image</button><button id="saveGif" hidden>Save GIF</button><button id="replace">Replace image</button><button id="undo">Undo</button><button id="saveMod">Download modded</button><button id="flip" hidden>Flip texture</button><input id="img" type="file" accept="image/*" hidden></div>
 <p id="log" role="status">No file loaded.</p>
 </section>
+<section class="side">
+<h2>Exports</h2>
+<input id="search" type="search" placeholder="Search" aria-label="Search exports">
+<div id="list"></div>
+</section>
 </main>
+<footer>Files stay on your device. Classic .sc (SC1) only; SC2 is not supported.</footer>
 <script src="fzstd.js"></script>
 <script>
 "use strict";
@@ -197,6 +217,7 @@ function* tags(r){
   }
 }
 const TEX=[1,16,19,24,27,28,29,34,45,47];
+const DEFS=[2,18,10,12,35,38,39,40,7,14,15,20,21,25,33,43,44]; // tags that define an object id
 const KTX_ID=[0xAB,75,84,88,32,49,49,0xBB,13,10,26,10];
 function parseKTX(u){
   if(u.length<68||KTX_ID.some((b,i)=>u[i]!==b)) throw Error("Not a KTX 1 file.");
@@ -243,14 +264,18 @@ function parseTextures(u){
 function parseSC(u){
   const r=new R(u); r.p=17;
   const n=r.u16(), ids=[]; for(let i=0;i<n;i++)ids.push(r.u16());
-  const sc={exports:ids.map(id=>({id,name:r.str()})),textures:[],objects:new Map(),banks:[{m:[],c:[]}],skipped:new Set()};
+  const sc={defs:[],shapeTag:18,shapeCt:22,exports:ids.map(id=>({id,name:r.str()})),textures:[],objects:new Map(),banks:[{m:[],c:[]}],skipped:new Set()};
   let bank=sc.banks[0];
+  sc.tagStart=r.p;
   for(const [tag,size,end] of tags(r)){
+    if(DEFS.includes(tag))sc.defs.push({tag,start:r.p-5,end,id:r.v.getUint16(r.p,true)});
+    if(tag===2||tag===18)sc.shapeTag=tag;
     if(TEX.includes(tag)) sc.textures.push(readTexture(r,tag,size,end));
     else if(tag===2||tag===18){
       const id=r.u16(); r.p+=tag===18?4:2; const cmds=[];
       for(const [ct] of tags(r)){
         if(ct!==4&&ct!==17&&ct!==22){sc.skipped.add("shape "+ct);continue;}
+        sc.shapeCt=ct;
         const tex=r.u8(), count=ct===4?4:r.u8(), xy=[], uv=[];
         for(let i=0;i<count;i++)xy.push([r.i32()/20,r.i32()/20]);
         for(let i=0;i<count;i++)uv.push([r.u16(),r.u16()]);
@@ -1070,6 +1095,7 @@ function tick(now){
   const f=frameAt(t);
   $("seek").max=Math.max(n-1,0);$("seek").value=f;
   $("frame").textContent=n?(f+1)+" / "+n+(t.frames?.[f].label?" · "+t.frames[f].label:""):"0 / 0";
+  $("empty").hidden=!!(sc||model);
   if(gl)draw(); requestAnimationFrame(tick);
 }
 function select(id){current=id;texView=null;$("tex").value="";time=0;sync();renderList();fit();}
@@ -1136,7 +1162,9 @@ async function load(files){
       title=file.name; nextDocs=[doc];
       next={exports:[],textures:[{w:ktx.w,h:ktx.h,data:null,ktx,doc,standalone:true}],objects:new Map(),banks:[],skipped:new Set()};
     }
-    upload(next);freeModel(model);model=null;$("tex").options[0].textContent="Export preview";sc=next;docs=nextDocs;current=null;texView=null;$("search").value="";
+    upload(next);freeModel(model);model=null;undoStack=[];saveNext=0;
+    externals=new Map(next.textures.filter(t=>t.ext&&t.ktx).map(t=>[t.ext.split("/").pop().toLowerCase(),t.ktx]));
+    if(!main.length)nextDocs[0].standalone=true;$("tex").options[0].textContent="Export preview";sc=next;docs=nextDocs;current=null;texView=null;$("search").value="";
     const sel=$("tex");sel.length=1;
     sc.textures.forEach((t,i)=>sel.add(new Option("Texture "+(i+1)+" ("+t.w+"×"+t.h+")",i)));
     if(sc.exports.length)select(sc.exports[0].id);else{renderList();if(sc.textures.length){sel.value=0;show(0);}}
@@ -1150,15 +1178,18 @@ async function load(files){
   }
 }
 function show(i){texView=i;sync();fit();}
-const changed=()=>sc?sc.textures.filter(t=>t.replaced):[];
+const changed=()=>sc&&docs?docs.filter(d=>d.dirty):[];
+let undoStack=[], externals=new Map(), saveNext=0;
+const replaceable=()=>!!sc&&!model&&texView==null&&rootClip()?.type==="clip";
 function sync(){
-  $("savePng").disabled=!sc||(current==null&&texView==null);
-  $("replace").disabled=texView==null&&!model;
-  $("replace").textContent=model?"Apply texture":"Replace image";
-  if(model)$("savePng").disabled=false;
+  $("savePng").disabled=!model&&(!sc||(current==null&&texView==null));
+  $("replace").disabled=!model&&texView==null&&!replaceable();
+  $("replace").textContent=model?"Apply texture":texView!=null||!sc?.exports.length?"Replace texture":"Replace with image / GIF";
   $("saveGif").hidden=!animation();$("flip").hidden=!model;
   $("play").disabled=$("seek").disabled=!!model&&model.clip<0;
-  $("saveMod").disabled=!changed().length;
+  $("undo").disabled=!!model||!undoStack.length;
+  $("saveMod").disabled=!!model||!changed().length;
+  $("saveMod").textContent=window.AndroidSave?"Download modded .sc":"Download modded (zip)";
 }
 $("tex").onchange=e=>{
   const v=e.target.value;
@@ -1217,24 +1248,205 @@ $("replace").onclick=()=>$("img").click();
 $("img").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";
   if(!file)return;
-  if(model){
-    try{
+  const log=$("log");
+  try{
+    if(model){
       const tex=await imageTexture(await file.arrayBuffer());
       new Set(model.prims.map(p=>p.tex)).forEach(t=>t&&gl.deleteTexture(t));
-      model.prims.forEach(p=>p.tex=tex);$("log").textContent="Texture applied to the model.";
-    }catch(err){$("log").textContent=err.message;}
-    return;
+      model.prims.forEach(p=>p.tex=tex);log.textContent="Texture applied to the model.";
+    }else if(texView!=null){await replaceTexture(texView,file);}
+    else if(replaceable()){
+      log.textContent="Replacing…";await new Promise(r=>setTimeout(r,30));
+      await replaceExport(current,file);
+    }
+  }catch(err){log.textContent=err.message;}
+};
+async function replaceTexture(i,file){
+  const t=sc.textures[i];
+  const bmp=await createImageBitmap(file,{premultiplyAlpha:"none",colorSpaceConversion:"none"});
+  if(bmp.width!==t.w||bmp.height!==t.h)throw Error("The image must be "+t.w+"×"+t.h+" (yours is "+bmp.width+"×"+bmp.height+").");
+  const tmp=newTex();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bmp);
+  const data=readBack(tmp,t.w,t.h);gl.deleteTexture(tmp);
+  const next={w:t.w,h:t.h,data};
+  commit(docs.map(d=>d!==t.doc?d.body:d.standalone?rgbaKTX(next):concat([d.body.subarray(0,t.start),rgbaTag(next),d.body.subarray(t.end)])));
+  $("log").textContent="Replaced texture "+(i+1)+".";
+}
+
+// ---------- replacing an export with an image or GIF ----------
+function decodeGIF(u){
+  const w=u[6]|u[7]<<8, h=u[8]|u[9]<<8;let p=13;
+  const table=n=>{const t=u.subarray(p,p+n*3);p+=n*3;return t;};
+  const global=u[10]&128?table(2<<(u[10]&7)):null;
+  const blocks=()=>{const parts=[];while(u[p]){parts.push(u.subarray(p+1,p+1+u[p]));p+=1+u[p];}p++;return concat(parts);};
+  if(w*h>16e6)throw Error("That GIF is too large.");
+  const canvas=new Uint8Array(w*h*4), frames=[];let delay=10, clear=-1, dispose=0;
+  while(p<u.length&&frames.length<1000){
+    const kind=u[p++];
+    if(kind===0x3B)break;
+    if(kind===0x21){
+      if(u[p++]===0xF9){const b=blocks();dispose=b[0]>>2&7;clear=b[0]&1?b[3]:-1;delay=(b[1]|b[2]<<8);if(delay<2)delay=10;}
+      else blocks();
+      continue;
+    }
+    if(kind!==0x2C)throw Error("This GIF is damaged.");
+    const x=u[p]|u[p+1]<<8, y=u[p+2]|u[p+3]<<8, fw=u[p+4]|u[p+5]<<8, fh=u[p+6]|u[p+7]<<8, flags=u[p+8];p+=9;
+    const colors=flags&128?table(2<<(flags&7)):global, min=u[p++], data=blocks();
+    if(!colors||min<2||min>11)throw Error("This GIF is damaged.");
+    // LZW
+    const stop=1<<min, prefix=new Int32Array(4096), suffix=new Uint8Array(4096), stack=new Uint8Array(4097), out=new Uint8Array(fw*fh);
+    let size=min+1, next=stop+2, old=-1, first=0, bits=0, acc=0, at=0, n=0;
+    while(n<out.length){
+      while(bits<size&&at<data.length){acc|=data[at++]<<bits;bits+=8;}
+      if(bits<size)break;
+      const code=acc&((1<<size)-1);acc>>>=size;bits-=size;
+      if(code===stop){size=min+1;next=stop+2;old=-1;continue;}
+      if(code===stop+1||code>next)break;
+      let c=code, top=0;
+      if(code===next){stack[top++]=first;c=old;}
+      while(c>=stop+2){stack[top++]=suffix[c];c=prefix[c];}
+      first=c;stack[top++]=c;
+      while(top&&n<out.length)out[n++]=stack[--top];
+      if(old>=0&&next<4096){prefix[next]=old;suffix[next]=first;next++;if(next===1<<size&&size<12)size++;}
+      old=code;
+    }
+    const before=dispose===3?canvas.slice():null;
+    const rows=flags&64?[[0,8],[4,8],[2,4],[1,2]].flatMap(([from,step])=>{const r=[];for(let k=from;k<fh;k+=step)r.push(k);return r;}):[...Array(fh).keys()];
+    rows.forEach((row,k)=>{for(let col=0;col<fw;col++){
+      const c=out[k*fw+col], X=x+col, Y=y+row;
+      if(c===clear||X>=w||Y>=h)continue;
+      canvas.set([colors[c*3],colors[c*3+1],colors[c*3+2],255],(Y*w+X)*4);
+    }});
+    frames.push({data:canvas.slice(),delay});
+    if(dispose===2)for(let row=y;row<Math.min(y+fh,h);row++)canvas.fill(0,(row*w+x)*4,(row*w+Math.min(x+fw,w))*4);
+    else if(before)canvas.set(before);
+    delay=10;clear=-1;dispose=0;
   }
-  if(texView==null)return;
-  const i=texView,t=sc.textures[i];
-  try{
-    const bmp=await createImageBitmap(file,{premultiplyAlpha:"none",colorSpaceConversion:"none"});
-    if(bmp.width!==t.w||bmp.height!==t.h)throw Error("The image must be "+t.w+"×"+t.h+" (yours is "+bmp.width+"×"+bmp.height+").");
-    const tmp=newTex();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bmp);
-    t.data=readBack(tmp,t.w,t.h);gl.deleteTexture(tmp);
-    t.replaced=true;gl.deleteTexture(glTex[i]);glTex[i]=makeTex(t);sync();
-    $("log").textContent="Replaced texture "+(i+1)+". Use Download modded to get the files.";
-  }catch(err){$("log").textContent=err.message;}
+  if(!frames.length)throw Error("This GIF has no frames.");
+  return {w,h,frames};
+}
+async function readImage(file){
+  const u=new Uint8Array(await file.arrayBuffer());
+  if(u[0]===71&&u[1]===73&&u[2]===70)return decodeGIF(u);
+  const bmp=await createImageBitmap(file,{premultiplyAlpha:"none",colorSpaceConversion:"none"});
+  const k=Math.min(1,2048/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bmp.width*k));c.height=Math.max(1,Math.round(bmp.height*k));
+  const x=c.getContext("2d");x.drawImage(bmp,0,0,c.width,c.height);
+  return {w:c.width,h:c.height,frames:[{data:new Uint8Array(x.getImageData(0,0,c.width,c.height).data),delay:10}]};
+}
+// put all frames on one texture no bigger than 2048×2048
+function atlas(image){
+  const n=image.frames.length;let best={k:0};
+  for(let cols=1;cols<=n;cols++){
+    const rows=Math.ceil(n/cols), k=Math.min(1,(Math.floor(2048/cols)-2)/image.w,(Math.floor(2048/rows)-2)/image.h);
+    if(k>best.k)best={k,cols,rows};
+  }
+  const {k,cols,rows}=best, cw=Math.max(1,Math.floor(image.w*k)), ch=Math.max(1,Math.floor(image.h*k));
+  const w=cols*(cw+2), h=rows*(ch+2), data=new Uint8Array(w*h*4);
+  const cells=image.frames.map((f,i)=>{
+    const x=(i%cols)*(cw+2)+1, y=Math.floor(i/cols)*(ch+2)+1;
+    for(let row=-1;row<=ch;row++){ // edge pixels repeat into the padding, so filtering adds no dark rim
+      const sy=Math.floor((Math.max(0,Math.min(ch-1,row))+.5)*image.h/ch);
+      for(let col=-1;col<=cw;col++){const from=(sy*image.w+Math.floor((Math.max(0,Math.min(cw-1,col))+.5)*image.w/cw))*4;data.set(f.data.subarray(from,from+4),((y+row)*w+x+col)*4);}
+    }
+    return {x,y,w:cw,h:ch};
+  });
+  return {w,h,data,cells,scale:cw/image.w};
+}
+const le16=n=>[n&255,n>>8&255];
+const tagged=(tag,body)=>concat([new Uint8Array([tag,...le32(body.length)]),new Uint8Array(body)]);
+function splice(body,edits){
+  const parts=[];let at=0;
+  for(const e of edits.sort((a,b)=>a.at-b.at||a.del-b.del)){parts.push(body.subarray(at,e.at),e.ins);at=e.at+e.del;}
+  parts.push(body.subarray(at));return concat(parts);
+}
+// offset just after the last texture tag
+function textureEnd(body,from){
+  const r=new R(body);r.p=from;let after=from;
+  for(const [t,,end] of tags(r))if(TEX.includes(t))after=end;
+  return after;
+}
+async function replaceExport(id,file){
+  let image=await readImage(file);
+  const total=image.frames.length;
+  if(total>256){ // keep the timing, drop frames evenly
+    const frames=Array.from({length:256},(_,i)=>({data:image.frames[Math.floor(i*total/256)].data,delay:0}));
+    image.frames.forEach((f,i)=>frames[Math.floor(i*256/total)].delay+=f.delay);
+    image={...image,frames};
+  }
+  const def=sc.defs.find(d=>d.id===id&&[10,12,35].includes(d.tag)), old=sc.objects.get(id);
+  if(!def||!old)throw Error("This export can't be replaced.");
+  if(sc.textures.length>254)throw Error("This file has no room for another texture.");
+  // where the old artwork sat
+  const list=[];for(let f=0;f<Math.min(old.frames.length,400);f++)list.push(f);
+  const box=(old.frames.length&&bounds(list))||[-image.w/2,-image.h/2,image.w/2,image.h/2];
+  const fit=Math.min((box[2]-box[0])/image.w,(box[3]-box[1])/image.h)||1;
+  const x0=(box[0]+box[2]-image.w*fit)/2, y0=(box[1]+box[3]-image.h*fit)/2, x1=x0+image.w*fit, y1=y0+image.h*fit;
+  const sheet=atlas(image), n=image.frames.length, texIndex=sc.textures.length;
+  const used=new Set(sc.defs.map(d=>d.id));let free=Math.max(0,...used)+1;
+  const ids=image.frames.map(()=>{if(free>65535){free=0;while(used.has(free))free++;}used.add(free);return free++;});
+  if(ids.some(i=>i>65535))throw Error("This file has no free object numbers left.");
+  const ct=sc.shapeCt, norm=ct===22;
+  const shapes=ids.map((sid,i)=>{
+    const c=sheet.cells[i];
+    const xy=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].flatMap(([x,y])=>[...le32(Math.round(x*20)),...le32(Math.round(y*20))]);
+    const uv=[[c.x,c.y],[c.x+c.w,c.y],[c.x+c.w,c.y+c.h],[c.x,c.y+c.h]].flatMap(([u,v])=>[...le16(norm?Math.round(u*65535/sheet.w):u),...le16(norm?Math.round(v*65535/sheet.h):v)]);
+    const command=tagged(ct,[texIndex,...(ct===4?[]:[4]),...xy,...uv]);
+    return tagged(sc.shapeTag,[...le16(sid),...le16(1),...(sc.shapeTag===18?le16(4):[]),...command,0,0,0,0,0]);
+  });
+  // timeline: GIF delays are in hundredths of a second
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  const fps=n>1?Math.min(60,Math.max(1,Math.round(100/image.frames.reduce((a,f)=>gcd(f.delay,a),0)))):30;
+  const order=[];image.frames.forEach((f,i)=>{for(let k=n>1?Math.max(1,Math.round(f.delay*fps/100)):1;k>0;k--)order.push(i);});
+  if(order.length>65535)throw Error("That animation is too long.");
+  const tag=def.tag===35?35:12;
+  const label=t=>{if(t==null)return [255];const b=new TextEncoder().encode(t);return [b.length,...b];};
+  const clip=[...le16(id),fps,...le16(order.length),...le32(order.length)];
+  for(const i of order)clip.push(...le16(i),255,255,255,255);
+  clip.push(...le16(n));for(const sid of ids)clip.push(...le16(sid));
+  for(let i=0;i<n;i++)clip.push(0); for(let i=0;i<n;i++)clip.push(255);
+  order.forEach((_,f)=>clip.push(...tagged(11,[...le16(1),...label(old.frames[f]?.label)])));
+  clip.push(0,0,0,0,0);
+  // texture, then write everything into the files
+  const main=docs[0], tex=sc.textures[0]?.doc||main;
+  const full=tagged(1,concat([new Uint8Array([0,...le16(sheet.w),...le16(sheet.h)]),sheet.data]));
+  const header=main.body.slice(0,sc.tagStart), v=new DataView(header.buffer);
+  v.setUint16(0,v.getUint16(0,true)+n,true);v.setUint16(4,v.getUint16(4,true)+1,true);
+  const clips=sc.defs.filter(d=>[10,12,35].includes(d.tag));
+  const edits=[{at:0,del:sc.tagStart,ins:header},
+    {at:textureEnd(main.body,sc.tagStart),del:0,ins:tex===main?full:tagged(1,[0,...le16(sheet.w),...le16(sheet.h)])},
+    {at:Math.min(...clips.map(d=>d.start)),del:0,ins:concat(shapes)},
+    {at:def.start,del:def.end-def.start,ins:tagged(tag,clip)}];
+  const bodies=docs.map(d=>d===main?splice(d.body,edits):d===tex?splice(d.body,[{at:textureEnd(d.body,0),del:0,ins:full}]):d.body);
+  commit(bodies);
+  $("log").textContent="Replaced with "+file.name+": "+n+" image"+(n>1?"s, "+order.length+" frames at "+fps+" fps":"")
+    +(total>n?" (thinned from "+total+")":"")+(sheet.scale<.99?", scaled to "+Math.round(sheet.scale*100)+"% to fit one texture":"")+".";
+}
+// rebuild the scene from the file contents
+function reread(){
+  let next;
+  if(docs[0].standalone){
+    const body=docs[0].body, ktx=parseKTX(body);
+    next={exports:[],textures:[{w:ktx.w,h:ktx.h,data:null,ktx,doc:docs[0],standalone:true}],objects:new Map(),banks:[],skipped:new Set()};
+  }else{
+    next=parseSC(docs[0].body);next.textures.forEach(t=>t.doc=docs[0]);
+    if(docs[1]){next.textures=parseTextures(docs[1].body);next.textures.forEach(t=>t.doc=docs[1]);}
+    for(const t of next.textures)if(t.ext&&!t.ktx)t.ktx=externals.get(t.ext.split("/").pop().toLowerCase());
+  }
+  upload(next);sc=next;
+  const sel=$("tex");sel.length=1;
+  sc.textures.forEach((t,i)=>sel.add(new Option("Texture "+(i+1)+" ("+t.w+"×"+t.h+")",i)));
+  sel.value=texView??"";time=0;saveNext=0;renderList();sync();fit();
+}
+function restore(state){docs.forEach((d,i)=>{d.body=state[i].body;d.dirty=state[i].dirty;});if(texView>=0&&texView!=null)texView=null;reread();}
+function commit(bodies){
+  const state=docs.map(d=>({body:d.body,dirty:d.dirty})), view=texView;
+  docs.forEach((d,i)=>{if(bodies[i]!==d.body){d.body=bodies[i];d.dirty=true;}});
+  try{reread();}catch(e){restore(state);throw e;}
+  undoStack.push(state);if(undoStack.length>10)undoStack.shift();sync();
+}
+$("undo").onclick=()=>{
+  const state=undoStack.pop();if(!state)return;
+  restore(state);$("log").textContent="Undone.";
 };
 function rgbaTag(t){
   const head=[1,...le32(5+t.data.length),0,t.w&255,t.w>>8,t.h&255,t.h>>8];
@@ -1244,15 +1456,9 @@ function rgbaKTX(t){
   const fields=[0x04030201,0x1401,1,0x1908,0x8058,0x1908,t.w,t.h,0,0,1,1,0,t.data.length];
   return concat([new Uint8Array([...KTX_ID,...fields.flatMap(le32)]),t.data]);
 }
-function rebuild(doc){
-  const mine=changed().filter(t=>t.doc===doc);
-  let body;
-  if(mine[0].standalone)body=rgbaKTX(mine[0]);
-  else{
-    const parts=[];let at=0;
-    for(const t of mine.sort((a,b)=>a.start-b.start)){parts.push(doc.body.subarray(at,t.start),rgbaTag(t));at=t.end;}
-    parts.push(doc.body.subarray(at));body=concat(parts);
-  }
+// recompress a file the way it came
+function pack(doc){
+  const body=doc.body;
   const packed=doc.codec==="zstd"?zstdStore(body):doc.codec==="lzma"?lzmaStore(body):body;
   if(!doc.prefix)return packed;
   const prefix=doc.prefix.slice();
@@ -1278,9 +1484,15 @@ function zip(files){
 $("saveMod").onclick=async()=>{
   $("log").textContent="Packing…";await new Promise(r=>setTimeout(r,30));
   try{
-    const files=docs.filter(d=>changed().some(t=>t.doc===d)).map(d=>[d.name,rebuild(d)]);
-    $("log").textContent="Zip ready: "+files.map(f=>f[0]).join(", ");
-    await save(baseName()+"_modded.zip",zip(files));
+    const list=changed();
+    if(window.AndroidSave){ // the app can write .sc directly, one file per tap
+      const i=saveNext%list.length, d=list[i];saveNext=i+1;
+      $("log").textContent="Saving "+d.name+(list.length>1?". Tap again for "+list[(i+1)%list.length].name+".":"");
+      await save(d.name,new Blob([pack(d)]));
+    }else{ // a web page here may not save .sc itself
+      $("log").textContent="Zip ready: "+list.map(d=>d.name).join(", ");
+      await save(baseName()+"_modded.zip",zip(list.map(d=>[d.name,pack(d)])));
+    }
   }catch(e){$("log").textContent="Could not pack: "+e.message;}
 };
 sync();
