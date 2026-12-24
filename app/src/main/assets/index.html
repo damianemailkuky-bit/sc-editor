@@ -1232,8 +1232,7 @@ $("savePng").onclick=()=>{
   if(model){draw();canvas.toBlob(b=>save(model.name.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu,"_")+".png",b));return;}
   if(texView!=null){
     const t=sc.textures[texView],c=document.createElement("canvas");c.width=t.w;c.height=t.h;
-    const raw=pixels(texView), upright=t.doc.standalone?raw:flipRows(raw,t.w,t.h);
-    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(upright),t.w,t.h),0,0);
+    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels(texView)),t.w,t.h),0,0);
     c.toBlob(b=>save(baseName()+"_texture"+(texView+1)+".png",b));
     return;
   }
@@ -1267,8 +1266,7 @@ async function replaceTexture(i,file){
   const bmp=await createImageBitmap(file,{premultiplyAlpha:"none",colorSpaceConversion:"none"});
   if(bmp.width!==t.w||bmp.height!==t.h)throw Error("The image must be "+t.w+"×"+t.h+" (yours is "+bmp.width+"×"+bmp.height+").");
   const tmp=newTex();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bmp);
-  let data=readBack(tmp,t.w,t.h);gl.deleteTexture(tmp);
-  if(!t.doc.standalone)data=flipRows(data,t.w,t.h);
+  const data=readBack(tmp,t.w,t.h);gl.deleteTexture(tmp);
   const next={w:t.w,h:t.h,data};
   commit(docs.map(d=>d!==t.doc?d.body:d.standalone?rgbaKTX(next):concat([d.body.subarray(0,t.start),rgbaTag(next),d.body.subarray(t.end)])));
   $("log").textContent="Replaced texture "+(i+1)+".";
@@ -1450,12 +1448,6 @@ $("undo").onclick=()=>{
   const state=undoStack.pop();if(!state)return;
   restore(state);$("log").textContent="Undone.";
 };
-// .sc texture sheets are saved as PNG flipped top to bottom, and flipped back when replaced
-function flipRows(data,w,h){
-  const out=new Uint8Array(data.length), row=w*4;
-  for(let y=0;y<h;y++)out.set(data.subarray(y*row,(y+1)*row),(h-1-y)*row);
-  return out;
-}
 function rgbaTag(t){
   const head=[1,...le32(5+t.data.length),0,t.w&255,t.w>>8,t.h&255,t.h>>8];
   return concat([new Uint8Array(head),t.data]);
